@@ -193,8 +193,15 @@ export const ExamRoom: React.FC = () => {
     activeAlertSeverity,
     isFaceCalibrated,
     setFaceCalibrated,
+    hydrateCalibration,
     referenceFaceSnapshot,
   } = useProctorStore();
+
+  useEffect(() => {
+    if (activeAttempt?.id) {
+      hydrateCalibration(activeAttempt.id);
+    }
+  }, [activeAttempt?.id, hydrateCalibration]);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
@@ -728,7 +735,7 @@ export const ExamRoom: React.FC = () => {
           quizTitle={currentQuiz?.title || 'DGMS Statutory Examination'}
           candidateName={activeAttempt?.userDisplayName || 'Candidate'}
           onCalibrationComplete={(snapshot) => {
-            setFaceCalibrated(snapshot);
+            setFaceCalibrated(snapshot, activeAttempt?.id);
           }}
         />
       )}

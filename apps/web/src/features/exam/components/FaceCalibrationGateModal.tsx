@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useWebcam } from '../../../hooks/useWebcam';
 import { useFaceDetector } from '../../../hooks/useFaceDetector';
 import { Button } from '@mines-quiz/ui';
@@ -12,6 +12,7 @@ import {
   RefreshCw,
   VideoOff,
   UserCheck,
+  ArrowRight,
 } from 'lucide-react';
 
 interface FaceCalibrationGateModalProps {
@@ -26,10 +27,11 @@ export const FaceCalibrationGateModal: React.FC<FaceCalibrationGateModalProps> =
   onCalibrationComplete,
 }) => {
   const { videoRef, hasPermission, error, startWebcam, captureSnapshot } = useWebcam();
+  const [step, setStep] = useState<'capture' | 'set_face'>('capture');
   const [capturedPhoto, setCapturedPhoto] = useState<string | null>(null);
   const [isCapturing, setIsCapturing] = useState(false);
 
-  const { facesDetected, yaw, pitch, poseStatus, faceBox } = useFaceDetector({
+  const { facesDetected, poseStatus, faceBox } = useFaceDetector({
     videoRef,
     enabled: hasPermission,
     calibrationOnly: true,
@@ -40,49 +42,37 @@ export const FaceCalibrationGateModal: React.FC<FaceCalibrationGateModalProps> =
     startWebcam();
   }, [startWebcam]);
 
-  // Determine real-time face alignment state
+  // Real-time face alignment state (strictly passive in calibrationOnly mode)
   const isFacePresent = facesDetected > 0 && poseStatus !== 'no_face';
-  const isFaceCentered = isFacePresent && poseStatus === 'center' && facesDetected === 1;
-
-  // Auto-capture reference photo after face remains centered for 1.5 seconds
-  const autoCaptureTimerRef = useRef<NodeJS.Timeout | null>(null);
-
-  useEffect(() => {
-    if (isFaceCentered && !capturedPhoto) {
-      if (!autoCaptureTimerRef.current) {
-        autoCaptureTimerRef.current = setTimeout(() => {
-          const snap = captureSnapshot();
-          if (snap) {
-            setCapturedPhoto(snap);
-          }
-        }, 1500);
-      }
-    } else {
-      if (autoCaptureTimerRef.current) {
-        clearTimeout(autoCaptureTimerRef.current);
-        autoCaptureTimerRef.current = null;
-      }
-    }
-
-    return () => {
-      if (autoCaptureTimerRef.current) {
-        clearTimeout(autoCaptureTimerRef.current);
-        autoCaptureTimerRef.current = null;
-      }
-    };
-  }, [isFaceCentered, capturedPhoto, captureSnapshot]);
+  const isFaceCentered = isFacePresent && poseStatus === 'center';
 
   const handleManualCapture = () => {
     setIsCapturing(true);
     const snap = captureSnapshot();
     if (snap) {
       setCapturedPhoto(snap);
+      setIsCapturing(false);
+    } else {
+      // Retry once after 200ms in case video frame is still initializing
+      setTimeout(() => {
+        const retrySnap = captureSnapshot();
+        if (retrySnap) {
+          setCapturedPhoto(retrySnap);
+        }
+        setIsCapturing(false);
+      }, 200);
     }
-    setTimeout(() => setIsCapturing(false), 300);
   };
 
   const handleRetake = () => {
     setCapturedPhoto(null);
+    setStep('capture');
+  };
+
+  const handleProceedToSetFace = () => {
+    if (capturedPhoto) {
+      setStep('set_face');
+    }
   };
 
   const handleConfirmAndBegin = () => {
@@ -104,23 +94,35 @@ export const FaceCalibrationGateModal: React.FC<FaceCalibrationGateModalProps> =
                 Official DGMS Statutory Proctoring
               </div>
               <h2 className="text-base font-bold text-white leading-tight">
-                Candidate Face Setup & Calibration
+                {step === 'capture'
+                  ? 'Step 1: Capture Reference Image'
+                  : 'Step 2: Set Face Inside Frame'}
               </h2>
             </div>
           </div>
           <span className="text-[11px] font-mono px-2.5 py-1 rounded bg-slate-800 text-slate-300 border border-slate-700">
-            Step 1 of 2
+            {step === 'capture' ? 'Step 1 of 2' : 'Step 2 of 2'}
           </span>
         </div>
 
         {/* Body Content */}
         <div className="p-4 sm:p-6 space-y-4">
           <p className="text-xs text-slate-300 leading-relaxed">
-            Welcome, <span className="text-white font-semibold">{candidateName}</span>. Before starting{' '}
-            <span className="text-emerald-400 font-medium">{quizTitle}</span>, align your face inside the green oval reticle to lock your statutory reference image.
+            Welcome, <span className="text-white font-semibold">{candidateName}</span>.{' '}
+            {step === 'capture' ? (
+              <>
+                First, capture your clear reference photo for{' '}
+                <span className="text-emerald-400 font-medium">{quizTitle}</span>.
+              </>
+            ) : (
+              <>
+                Now set and center your face inside the green oval frame to start{' '}
+                <span className="text-emerald-400 font-medium">{quizTitle}</span>.
+              </>
+            )}
           </p>
 
-          {/* Camera Viewfinder with Illuminated Reticle */}
+          {/* Camera Viewfinder */}
           <div className="relative aspect-video bg-black rounded-xl overflow-hidden border border-slate-800 flex items-center justify-center shadow-inner">
             <video
               ref={videoRef}
@@ -136,12 +138,14 @@ export const FaceCalibrationGateModal: React.FC<FaceCalibrationGateModalProps> =
               <div className="absolute inset-0 flex flex-col items-center justify-center p-4 text-center bg-slate-950">
                 <VideoOff className="w-9 h-9 text-rose-500 mb-2 animate-pulse" />
                 <h4 className="text-xs font-bold text-slate-200 mb-1">Camera Permission Required</h4>
-                <p className="text-[11px] text-slate-400 max-w-xs">{error || 'Please allow webcam access in your browser to proceed.'}</p>
+                <p className="text-[11px] text-slate-400 max-w-xs">
+                  {error || 'Please allow webcam access in your browser to proceed.'}
+                </p>
               </div>
             )}
 
-            {/* Target Oval Reticle Overlay */}
-            {hasPermission && (
+            {/* Step 2: Target Oval Reticle Overlay */}
+            {hasPermission && step === 'set_face' && (
               <div
                 className={`absolute pointer-events-none rounded-[50%] border-2 transition-all duration-300 flex items-center justify-center ${
                   isFaceCentered
@@ -157,7 +161,6 @@ export const FaceCalibrationGateModal: React.FC<FaceCalibrationGateModalProps> =
                   height: '76%',
                 }}
               >
-                {/* Status Pill on Top of Oval */}
                 <div
                   className={`absolute -top-3.5 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold tracking-wider uppercase border shadow-md ${
                     isFaceCentered
@@ -168,13 +171,12 @@ export const FaceCalibrationGateModal: React.FC<FaceCalibrationGateModalProps> =
                   }`}
                 >
                   {isFaceCentered
-                    ? 'Face Centered ✓'
+                    ? 'Face Set & Centered ✓'
                     : isFacePresent
-                    ? 'Align in Oval'
+                    ? 'Align Face Inside Oval'
                     : 'No Face Detected'}
                 </div>
 
-                {/* Reticle Corner Guides */}
                 <div className="absolute -top-1 -left-1 w-3 h-3 border-t-2 border-l-2 border-inherit" />
                 <div className="absolute -top-1 -right-1 w-3 h-3 border-t-2 border-r-2 border-inherit" />
                 <div className="absolute -bottom-1 -left-1 w-3 h-3 border-b-2 border-l-2 border-inherit" />
@@ -220,7 +222,7 @@ export const FaceCalibrationGateModal: React.FC<FaceCalibrationGateModalProps> =
                   <span>Reference ID Image</span>
                   {capturedPhoto ? (
                     <span className="text-[10px] text-emerald-400 font-mono bg-emerald-950/80 px-1.5 py-0.2 rounded border border-emerald-800">
-                      Locked ✓
+                      Captured ✓
                     </span>
                   ) : (
                     <span className="text-[10px] text-amber-400 font-mono bg-amber-950/80 px-1.5 py-0.2 rounded border border-amber-800">
@@ -230,8 +232,10 @@ export const FaceCalibrationGateModal: React.FC<FaceCalibrationGateModalProps> =
                 </div>
                 <p className="text-[11px] text-slate-400 font-inter">
                   {capturedPhoto
-                    ? 'Your face profile is calibrated and locked for this exam session.'
-                    : 'Position your face in the oval to capture reference photo.'}
+                    ? step === 'capture'
+                      ? 'Photo captured. Click "Next: Set Face" to align your position.'
+                      : 'Keep your face inside the green oval and click Start Exam.'
+                    : 'Click "Capture Photo" to take your reference image.'}
                 </p>
               </div>
             </div>
@@ -242,7 +246,7 @@ export const FaceCalibrationGateModal: React.FC<FaceCalibrationGateModalProps> =
                   <button
                     type="button"
                     onClick={handleRetake}
-                    className="text-[11px] text-slate-400 hover:text-white px-2 py-1 rounded border border-slate-700 hover:bg-slate-800 flex items-center gap-1 transition-colors"
+                    className="text-[11px] text-slate-400 hover:text-white px-2.5 py-1.5 rounded-lg border border-slate-700 hover:bg-slate-800 flex items-center gap-1 transition-colors"
                   >
                     <RefreshCw className="w-3 h-3" />
                     <span>Retake</span>
@@ -251,8 +255,8 @@ export const FaceCalibrationGateModal: React.FC<FaceCalibrationGateModalProps> =
                   <button
                     type="button"
                     onClick={handleManualCapture}
-                    disabled={!isFacePresent || isCapturing}
-                    className="text-[11px] font-semibold bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-colors shadow-sm"
+                    disabled={!hasPermission || isCapturing}
+                    className="text-[11px] font-semibold bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-colors shadow-sm cursor-pointer"
                   >
                     <Camera className="w-3.5 h-3.5" />
                     <span>{isCapturing ? 'Capturing...' : 'Capture Photo'}</span>
@@ -266,10 +270,14 @@ export const FaceCalibrationGateModal: React.FC<FaceCalibrationGateModalProps> =
           <div className="bg-amber-950/40 border border-amber-800/60 rounded-xl p-3 flex items-start gap-2.5 text-left">
             <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
             <div className="text-[11px] text-amber-200/90 leading-relaxed font-inter">
-              <span className="font-bold text-amber-300">Statutory 2-Strikes Policy:</span> During the examination, your face must remain inside this calibrated reticle. If your face moves out or is cut off:
+              <span className="font-bold text-amber-300">Statutory 2-Strikes Policy:</span> During the examination, your face must remain inside the calibrated reticle. If your face moves out or is cut off:
               <ul className="list-disc list-inside mt-1 space-y-0.5 text-amber-300/80">
-                <li><span className="text-amber-200 font-semibold">Strike 1:</span> Warning banner and audio alert with 5s re-centering window.</li>
-                <li><span className="text-rose-400 font-semibold">Strike 2:</span> Immediate exam termination and disqualification.</li>
+                <li>
+                  <span className="text-amber-200 font-semibold">Strike 1:</span> Warning banner and audio alert with 5s re-centering window.
+                </li>
+                <li>
+                  <span className="text-rose-400 font-semibold">Strike 2:</span> Immediate exam termination and disqualification.
+                </li>
               </ul>
             </div>
           </div>
@@ -277,15 +285,27 @@ export const FaceCalibrationGateModal: React.FC<FaceCalibrationGateModalProps> =
 
         {/* Footer Actions */}
         <div className="px-5 py-3.5 border-t border-slate-800 bg-slate-950/60 flex items-center justify-end gap-3">
-          <Button
-            variant="primary"
-            disabled={!hasPermission || !capturedPhoto}
-            onClick={handleConfirmAndBegin}
-            className="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-bold text-xs py-2.5 px-6 rounded-xl shadow-lg transition-all"
-          >
-            <UserCheck className="w-4 h-4 mr-2" />
-            Confirm Face Frame & Begin Examination
-          </Button>
+          {step === 'capture' ? (
+            <Button
+              variant="primary"
+              disabled={!hasPermission || !capturedPhoto}
+              onClick={handleProceedToSetFace}
+              className="w-full sm:w-auto bg-blue-600 hover:bg-blue-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-bold text-xs py-2.5 px-6 rounded-xl shadow-lg transition-all"
+            >
+              <span>Next: Set Face in Frame</span>
+              <ArrowRight className="w-4 h-4 ml-2" />
+            </Button>
+          ) : (
+            <Button
+              variant="primary"
+              disabled={!hasPermission || !capturedPhoto || !isFacePresent}
+              onClick={handleConfirmAndBegin}
+              className="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-bold text-xs py-2.5 px-6 rounded-xl shadow-lg transition-all"
+            >
+              <UserCheck className="w-4 h-4 mr-2" />
+              Confirm Face Frame & Begin Examination
+            </Button>
+          )}
         </div>
       </div>
     </div>

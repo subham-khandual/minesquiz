@@ -79,6 +79,9 @@ export function useWebcam() {
   const captureSnapshot = useCallback((): string | null => {
     if (!videoRef.current) return null;
     const video = videoRef.current;
+    if (video.readyState < 2 || video.videoWidth === 0 || video.videoHeight === 0) {
+      return null;
+    }
     const canvas = document.createElement('canvas');
     canvas.width = 320;
     canvas.height = 240;
@@ -86,7 +89,7 @@ export function useWebcam() {
     if (!ctx) return null;
 
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    return canvas.toDataURL('image/jpeg', 0.6);
+    return canvas.toDataURL('image/jpeg', 0.65);
   }, []);
 
   // Cleanup on unmount

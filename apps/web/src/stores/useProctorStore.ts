@@ -19,7 +19,8 @@ interface ProctorState {
   isTerminated: boolean;
 
   setCameraActive: (active: boolean) => void;
-  setFaceCalibrated: (snapshot: string | null) => void;
+  setFaceCalibrated: (snapshot: string | null, attemptId?: string) => void;
+  hydrateCalibration: (attemptId?: string) => void;
   resetFaceCalibration: () => void;
   setMaxAllowedViolations: (max: number) => void;
   reportViolation: (type: ProctorViolationType, message: string) => void;
@@ -50,7 +51,12 @@ export const useProctorStore = create<ProctorState>((set, get) => ({
   isTerminated: false,
 
   setCameraActive: (active) => set({ isCameraActive: active }),
-  setFaceCalibrated: (snapshot) =>
+  setFaceCalibrated: (snapshot, attemptId) => {
+    if (typeof window !== 'undefined' && attemptId) {
+      try {
+        sessionStorage.setItem(`mines_calibrated_${attemptId}`, snapshot || 'true');
+      } catch {}
+    }
     set({
       isFaceCalibrated: true,
       referenceFaceSnapshot: snapshot,
@@ -62,7 +68,20 @@ export const useProctorStore = create<ProctorState>((set, get) => ({
       activeAlert: null,
       activeAlertSeverity: undefined,
       recentViolations: [],
-    }),
+    });
+  },
+  hydrateCalibration: (attemptId) => {
+    if (typeof window === 'undefined' || !attemptId) return;
+    try {
+      const saved = sessionStorage.getItem(`mines_calibrated_${attemptId}`);
+      if (saved) {
+        set({
+          isFaceCalibrated: true,
+          referenceFaceSnapshot: saved === 'true' ? null : saved,
+        });
+      }
+    } catch {}
+  },
   resetFaceCalibration: () => set({ isFaceCalibrated: false, referenceFaceSnapshot: null }),
   setMaxAllowedViolations: (max) => set({ maxAllowedViolations: max }),
 

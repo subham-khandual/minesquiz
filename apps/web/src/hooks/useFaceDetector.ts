@@ -240,7 +240,7 @@ export function useFaceDetector({
         return;
       }
       // Enforce 3-second recovery cooldown buffer between face movement warnings
-      if (now - lastFaceMovementViolationTimeRef.current < 3000) {
+      if (now - lastFaceMovementViolationTimeRef.current < 6000) {
         return;
       }
       lastFaceMovementViolationTimeRef.current = now;
@@ -501,10 +501,10 @@ export function useFaceDetector({
               // Spatial Face Movement Tracking: Checks if face centroid is significantly displacing away from safe screen zone
               // Calibrated Center Zone: Horizontal [0.30, 0.70], Vertical [0.20, 0.75] or 3D angles |yaw| > 26, |pitch| > 22
               let currentStatus: PoseStatus = 'center';
-              const isLeftBoundaryCut = centerX < 0.28 || normX < 0.12 || calcYaw < -25;
-              const isRightBoundaryCut = centerX > 0.72 || (normX + normW) > 0.88 || calcYaw > 25;
-              const isTopBoundaryCut = centerY < 0.18 || normY < 0.08 || calcPitch < -20;
-              const isBottomBoundaryCut = centerY > 0.78 || (normY + normH) > 0.92 || calcPitch > 22;
+              const isLeftBoundaryCut = centerX < 0.22 || normX < 0.04 || calcYaw < -32;
+              const isRightBoundaryCut = centerX > 0.78 || (normX + normW) > 0.96 || calcYaw > 32;
+              const isTopBoundaryCut = centerY < 0.14 || normY < 0.02 || calcPitch < -28;
+              const isBottomBoundaryCut = centerY > 0.84 || (normY + normH) > 0.98 || calcPitch > 28;
 
               if (isLeftBoundaryCut) currentStatus = 'left';
               else if (isRightBoundaryCut) currentStatus = 'right';
@@ -569,7 +569,7 @@ export function useFaceDetector({
                 lipMovementScoreRef.current = 0;
 
                 // Require 3 consecutive frames (~1.2s sustained face displacement) before strike
-                if (consecutiveLookingAwayRef.current >= 3) {
+                if (consecutiveLookingAwayRef.current >= 5) {
                   consecutiveLookingAwayRef.current = 0;
                   handleFaceMovement();
                 }
@@ -643,8 +643,8 @@ export function useFaceDetector({
             const cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
             const cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
 
-            // Strict YCbCr skin locus (prevents warm walls, wooden doors, and room lighting from matching)
-            const isSkin = cb >= 77 && cb <= 127 && cr >= 133 && cr <= 173 && yVal >= 25;
+            // Balanced YCbCr skin locus for daylight, warm, and cool LED webcams
+            const isSkin = cb >= 72 && cb <= 135 && cr >= 128 && cr <= 178 && yVal >= 20;
 
             if (isSkin) {
               totalSkinPixels += 1;
@@ -671,7 +671,7 @@ export function useFaceDetector({
         // Check if genuine candidate face is present:
         // In 160x120 canvas, an adult face in front of a laptop webcam occupies at least 220 skin pixels
         // Stray neck, hand, or warm background objects (< 220 pixels or < 18px width) flag face absence
-        if (totalSkinPixels < 220 || rawHeadW < 18 || rawHeadH < 22) {
+        if (totalSkinPixels < 150 || rawHeadW < 16 || rawHeadH < 20) {
           consecutiveNoFaceRef.current += 1;
           consecutiveLookingAwayRef.current = 0;
           consecutiveMultipleFacesRef.current = 0;
@@ -734,10 +734,10 @@ export function useFaceDetector({
         // Spatial Face Movement Tracking (Tier 2): Checks if face centroid is significantly displacing away from safe screen zone
         // Calibrated Center Zone: Horizontal [0.30, 0.70], Vertical [0.20, 0.75] or 3D angles |yaw| > 26, |pitch| > 22
         let currentStatus: PoseStatus = 'center';
-        const isLeftBoundaryCut = normCentroidX < 0.28 || normX < 0.12 || calcYaw < -25;
-        const isRightBoundaryCut = normCentroidX > 0.72 || (normX + normW) > 0.88 || calcYaw > 25;
-        const isTopBoundaryCut = normCentroidY < 0.18 || normY < 0.08 || calcPitch < -20;
-        const isBottomBoundaryCut = normCentroidY > 0.78 || (normY + normH) > 0.92 || calcPitch > 22;
+        const isLeftBoundaryCut = normCentroidX < 0.22 || normX < 0.04 || calcYaw < -32;
+        const isRightBoundaryCut = normCentroidX > 0.78 || (normX + normW) > 0.96 || calcYaw > 32;
+        const isTopBoundaryCut = normCentroidY < 0.14 || normY < 0.02 || calcPitch < -28;
+        const isBottomBoundaryCut = normCentroidY > 0.84 || (normY + normH) > 0.98 || calcPitch > 28;
 
         if (isLeftBoundaryCut) currentStatus = 'left';
         else if (isRightBoundaryCut) currentStatus = 'right';
@@ -796,7 +796,7 @@ export function useFaceDetector({
           lipMovementScoreRef.current = 0;
 
           // Require 3 consecutive frames (~1.2s sustained face displacement) before strike
-          if (consecutiveLookingAwayRef.current >= 3) {
+          if (consecutiveLookingAwayRef.current >= 5) {
             consecutiveLookingAwayRef.current = 0;
             handleFaceMovement();
           }

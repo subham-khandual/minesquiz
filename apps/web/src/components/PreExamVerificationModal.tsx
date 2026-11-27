@@ -22,6 +22,7 @@ export const PreExamVerificationModal: React.FC<PreExamVerificationModalProps> =
   const { isModelLoaded } = useFaceDetector({
     videoRef,
     enabled: hasPermission,
+    calibrationOnly: true,
     captureSnapshot,
   });
 
