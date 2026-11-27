@@ -7,6 +7,7 @@ interface UseFaceDetectorOptions {
   videoRef: React.RefObject<HTMLVideoElement | null>;
   attemptId?: string;
   enabled?: boolean;
+  calibrationOnly?: boolean;
   captureSnapshot: () => string | null;
 }
 
@@ -43,6 +44,7 @@ export function useFaceDetector({
   videoRef,
   attemptId,
   enabled = true,
+  calibrationOnly = false,
   captureSnapshot,
 }: UseFaceDetectorOptions) {
   const [isModelLoaded, setIsModelLoaded] = useState(false);
@@ -73,6 +75,8 @@ export function useFaceDetector({
   const consecutiveLookingAwayRef = useRef(0);
   const consecutiveNoFaceRef = useRef(0);
   const consecutiveMultipleFacesRef = useRef(0);
+  const multipleFacesStrikeRef = useRef(0);
+  const lastMultipleFacesTimeRef = useRef(0);
   const lastViolationTimeRef = useRef(0);
   const lastFaceMovementViolationTimeRef = useRef(0);
   const lastFaceAbsenceTimeRef = useRef(0);
@@ -107,6 +111,8 @@ export function useFaceDetector({
 
   const handleImmediateDisqualification = useCallback(
     async (type: ProctorViolationType, reason: string) => {
+      if (calibrationOnly) return;
+      if (Date.now() < initialWarmupUntilRef.current) return;
       playProctorBeep(300, 0.8);
       terminateImmediately(reason, type);
       if (attemptId) {
@@ -124,7 +130,7 @@ export function useFaceDetector({
         }
       }
     },
-    [attemptId, captureSnapshot, terminateImmediately]
+    [attemptId, calibrationOnly, captureSnapshot, terminateImmediately]
   );
 
   const handleViolation = useCallback(
@@ -153,11 +159,12 @@ export function useFaceDetector({
         }
       }
     },
-    [attemptId, captureSnapshot, reportViolation]
+    [attemptId, calibrationOnly, captureSnapshot, reportViolation]
   );
 
   const handleFaceAbsence = useCallback(
     async (message?: string) => {
+      if (calibrationOnly) return;
       const now = Date.now();
       // Enforce 10-second initial camera warmup grace buffer
       if (now < initialWarmupUntilRef.current) {
@@ -198,11 +205,12 @@ export function useFaceDetector({
         }
       }
     },
-    [attemptId, captureSnapshot, reportFaceAbsence]
+    [attemptId, calibrationOnly, captureSnapshot, reportFaceAbsence]
   );
 
   const handleLipMovement = useCallback(
     async (message: string) => {
+      if (calibrationOnly) return;
       reportLipMovement(message);
 
       if (attemptId) {
@@ -220,11 +228,12 @@ export function useFaceDetector({
         }
       }
     },
-    [attemptId, captureSnapshot, reportLipMovement]
+    [attemptId, calibrationOnly, captureSnapshot, reportLipMovement]
   );
 
   const handleFaceMovement = useCallback(
     async (message?: string) => {
+      if (calibrationOnly) return;
       const now = Date.now();
       // Enforce 10-second initial camera warmup grace buffer
       if (now < initialWarmupUntilRef.current) {
@@ -265,7 +274,7 @@ export function useFaceDetector({
         }
       }
     },
-    [attemptId, captureSnapshot, reportFaceMovement]
+    [attemptId, calibrationOnly, captureSnapshot, reportFaceMovement]
   );
 
   useEffect(() => {
@@ -280,8 +289,10 @@ export function useFaceDetector({
     lastLipViolationTimeRef.current = 0;
     prevMouthDataRef.current = null;
     lookingAwayStrikeRef.current = 0;
+    multipleFacesStrikeRef.current = 0;
+    lastMultipleFacesTimeRef.current = 0;
     lastFaceAbsenceTimeRef.current = 0;
-    initialWarmupUntilRef.current = isFaceCalibrated ? 0 : Date.now() + 5000; // 10 seconds warmup grace buffer
+    initialWarmupUntilRef.current = calibrationOnly ? 0 : Date.now() + 2500; // 2.5s camera handover stabilization buffer
 
     // Off-screen canvas for high-speed frame processing (160x120 = 19,200 pixels)
     const canvas = document.createElement('canvas');
@@ -416,7 +427,7 @@ export function useFaceDetector({
                 return;
               }
 
-              // Multiple faces detected: Immediate Disqualification (Zero Tolerance, One-Time Quit)
+              // Multiple faces detected (Neural Tier 1): 2-Strikes Policy with 4-frame (~1.6s) confirmation
               if (detectedCount > 1) {
                 consecutiveMultipleFacesRef.current += 1;
                 consecutiveNoFaceRef.current = 0;
@@ -425,11 +436,24 @@ export function useFaceDetector({
                 setPoseStatus('multiple');
                 setIsLookingAway(true);
 
-                if (consecutiveMultipleFacesRef.current >= 2) {
-                  handleImmediateDisqualification(
-                    'multiple_faces',
-                    'Disqualification: Multiple faces detected in camera frame (One-Time Disqualification). Examination terminated.'
-                  );
+                if (!calibrationOnly && consecutiveMultipleFacesRef.current >= 4 && Date.now() >= initialWarmupUntilRef.current) {
+                  consecutiveMultipleFacesRef.current = 0;
+                  const now = Date.now();
+                  if (multipleFacesStrikeRef.current === 0) {
+                    multipleFacesStrikeRef.current = 1;
+                    lastMultipleFacesTimeRef.current = now;
+                    playProctorBeep(620, 0.4);
+                    reportWarning(
+                      'multiple_faces',
+                      'Warning: Multiple faces detected in camera frame (Strike 1 of 2). Ensure you are alone before continuing.'
+                    );
+                  } else if (now - lastMultipleFacesTimeRef.current >= 4000) {
+                    multipleFacesStrikeRef.current = 2;
+                    handleImmediateDisqualification(
+                      'multiple_faces',
+                      'Disqualification: Multiple faces detected repeatedly in camera frame (Strike 2 of 2). Examination terminated.'
+                    );
+                  }
                 }
                 return;
               }
@@ -520,22 +544,15 @@ export function useFaceDetector({
                   Math.abs(activeAspect - baseline.aspectRatio) /
                   (baseline.aspectRatio || 1);
 
-                // Sustained 35%+ deviation indicates different facial geometry (different person)
-                if (aspectDeviation > 0.35) {
+                // Significant 45%+ aspect shift issues advisory posture warning only (never fake multiple_faces)
+                if (aspectDeviation > 0.45) {
                   consecutiveMismatchRef.current += 1;
-                  if (consecutiveMismatchRef.current >= 8) {
+                  if (consecutiveMismatchRef.current >= 10) {
                     consecutiveMismatchRef.current = 0;
-                    faceMismatchCountRef.current += 1;
-
-                    if (faceMismatchCountRef.current === 1) {
+                    if (!calibrationOnly && Date.now() >= initialWarmupUntilRef.current) {
                       reportWarning(
                         'looking_away',
-                        'Warning: Candidate face mismatch detected (Strike 1 of 2). Only the registered candidate can sit for this exam.'
-                      );
-                    } else {
-                      handleImmediateDisqualification(
-                        'multiple_faces',
-                        'Disqualification: Unrecognized face / candidate impersonation detected (Strike 2 of 2). Examination terminated.'
+                        'Advisory: Keep your face steady and upright in front of the camera.'
                       );
                     }
                   }
@@ -626,10 +643,8 @@ export function useFaceDetector({
             const cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
             const cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
 
-            // Skin locus in chrominance space (tolerant to backlighting, shadow, and glare)
-            const isSkin =
-              (cb >= 70 && cb <= 140 && cr >= 126 && cr <= 185 && yVal >= 18) ||
-              (r > 70 && g > 35 && b > 20 && r > b && (r - g) > 8);
+            // Strict YCbCr skin locus (prevents warm walls, wooden doors, and room lighting from matching)
+            const isSkin = cb >= 77 && cb <= 127 && cr >= 133 && cr <= 173 && yVal >= 25;
 
             if (isSkin) {
               totalSkinPixels += 1;
@@ -676,90 +691,10 @@ export function useFaceDetector({
           return;
         }
 
-        // ========================================================
-        // MULTI-FACE DETECTION: Column Projection Histogram Clustering
-        // Detects when multiple persons or separated face clusters appear in camera frame
-        // ========================================================
-        const clusters: { startX: number; endX: number; peak: number; sum: number; centroidX: number }[] = [];
-        let inCluster = false;
-        let curCluster = { startX: 0, peak: 0, sum: 0, sumX: 0 };
-
-        for (let x = 0; x < canvas.width; x += 2) {
-          const count = colSkin[x];
-          if (count >= 3) {
-            if (!inCluster) {
-              inCluster = true;
-              curCluster = { startX: x, peak: count, sum: count, sumX: x * count };
-            } else {
-              curCluster.sum += count;
-              curCluster.sumX += x * count;
-              if (count > curCluster.peak) curCluster.peak = count;
-            }
-          } else if (inCluster) {
-            inCluster = false;
-            const cWidth = (x - 2) - curCluster.startX + 2;
-            if (cWidth >= 10 && curCluster.sum >= 40) {
-              clusters.push({
-                startX: curCluster.startX,
-                endX: x - 2,
-                peak: curCluster.peak,
-                sum: curCluster.sum,
-                centroidX: curCluster.sumX / (curCluster.sum || 1),
-              });
-            }
-          }
-        }
-        if (inCluster) {
-          const cWidth = canvas.width - curCluster.startX;
-          if (cWidth >= 10 && curCluster.sum >= 40) {
-            clusters.push({
-              startX: curCluster.startX,
-              endX: canvas.width - 1,
-              peak: curCluster.peak,
-              sum: curCluster.sum,
-              centroidX: curCluster.sumX / (curCluster.sum || 1),
-            });
-          }
-        }
-
         const normW = Math.max(0.15, Math.min(0.95, (maxX - minX) / canvas.width));
         const normH = Math.max(0.15, Math.min(0.95, (maxY - minY) / canvas.height));
         const normX = Math.max(0.02, Math.min(0.85, minX / canvas.width));
         const normY = Math.max(0.02, Math.min(0.85, minY / canvas.height));
-
-        // Two distinct face peaks separated by valley OR abnormal horizontal span
-        const hasTwoDistinctClusters =
-          clusters.length >= 2 &&
-          clusters[0].sum >= 40 &&
-          clusters[1].sum >= 40 &&
-          Math.abs(clusters[0].centroidX - clusters[1].centroidX) >= 20;
-
-        const hasMultiPersonSpan = normW > 0.52 && (normW / (normH || 1)) > 1.25 && totalSkinPixels > 450;
-
-        if (hasTwoDistinctClusters || hasMultiPersonSpan) {
-          setFacesDetected(2);
-          setPoseStatus('multiple');
-          setIsLookingAway(true);
-          setFaceBox({
-            x: normX,
-            y: normY,
-            width: normW,
-            height: normH,
-          });
-          consecutiveMultipleFacesRef.current += 1;
-          consecutiveNoFaceRef.current = 0;
-          consecutiveLookingAwayRef.current = 0;
-          consecutiveMismatchRef.current = 0;
-
-          // 2 consecutive frames = ~800ms immediate disqualification (Zero Tolerance, One-Time Quit)
-          if (consecutiveMultipleFacesRef.current >= 2) {
-            handleImmediateDisqualification(
-              'multiple_faces',
-              'Disqualification: Multiple faces detected in camera frame (One-Time Disqualification). Examination terminated.'
-            );
-          }
-          return;
-        }
 
         // Single Face confirmed: reset multi-face tracker and absence counter
         setFacesDetected(1);
@@ -837,21 +772,14 @@ export function useFaceDetector({
             Math.abs(activeAspect - baseline.aspectRatio) /
             (baseline.aspectRatio || 1);
 
-          if (aspectDeviation > 0.35) {
+          if (aspectDeviation > 0.45) {
             consecutiveMismatchRef.current += 1;
-            if (consecutiveMismatchRef.current >= 8) {
+            if (consecutiveMismatchRef.current >= 10) {
               consecutiveMismatchRef.current = 0;
-              faceMismatchCountRef.current += 1;
-
-              if (faceMismatchCountRef.current === 1) {
+              if (!calibrationOnly && Date.now() >= initialWarmupUntilRef.current) {
                 reportWarning(
                   'looking_away',
-                  'Warning: Candidate face mismatch detected (Strike 1 of 2). Only the registered candidate can sit for this exam.'
-                );
-              } else {
-                handleImmediateDisqualification(
-                  'multiple_faces',
-                  'Disqualification: Unrecognized face / candidate impersonation detected (Strike 2 of 2). Examination terminated.'
+                  'Advisory: Keep your face steady and upright in front of the camera.'
                 );
               }
             }
@@ -916,6 +844,7 @@ export function useFaceDetector({
     };
   }, [
     enabled,
+    calibrationOnly,
     handleViolation,
     handleFaceAbsence,
     handleLipMovement,

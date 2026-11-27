@@ -50,7 +50,19 @@ export const useProctorStore = create<ProctorState>((set, get) => ({
   isTerminated: false,
 
   setCameraActive: (active) => set({ isCameraActive: active }),
-  setFaceCalibrated: (snapshot) => set({ isFaceCalibrated: true, referenceFaceSnapshot: snapshot }),
+  setFaceCalibrated: (snapshot) =>
+    set({
+      isFaceCalibrated: true,
+      referenceFaceSnapshot: snapshot,
+      isTerminated: false,
+      violationsCount: 0,
+      faceAbsenceCount: 0,
+      lipMovementCount: 0,
+      faceMovementCount: 0,
+      activeAlert: null,
+      activeAlertSeverity: undefined,
+      recentViolations: [],
+    }),
   resetFaceCalibration: () => set({ isFaceCalibrated: false, referenceFaceSnapshot: null }),
   setMaxAllowedViolations: (max) => set({ maxAllowedViolations: max }),
 

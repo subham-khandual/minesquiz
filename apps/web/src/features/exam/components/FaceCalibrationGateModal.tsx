@@ -32,6 +32,7 @@ export const FaceCalibrationGateModal: React.FC<FaceCalibrationGateModalProps> =
   const { facesDetected, yaw, pitch, poseStatus, faceBox } = useFaceDetector({
     videoRef,
     enabled: hasPermission,
+    calibrationOnly: true,
     captureSnapshot,
   });
 

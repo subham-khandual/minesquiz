@@ -873,7 +873,7 @@ export const ExamRoom: React.FC = () => {
             <CBTProctorWidget
               attemptId={activeAttempt.id}
               isLiveProctored={isLiveProctored}
-              isActive={!isSubmitting && !isTerminated && timeRemainingSeconds > 0}
+              isActive={!isSubmitting && !isTerminated && timeRemainingSeconds > 0 && (!isLiveProctored || isFaceCalibrated)}
               layout="mobile"
             />
 
@@ -921,7 +921,7 @@ export const ExamRoom: React.FC = () => {
               <CBTProctorWidget
                 attemptId={activeAttempt.id}
                 isLiveProctored={isLiveProctored}
-                isActive={!isSubmitting && !isTerminated && timeRemainingSeconds > 0}
+                isActive={!isSubmitting && !isTerminated && timeRemainingSeconds > 0 && (!isLiveProctored || isFaceCalibrated)}
                 layout="desktop"
               />
 
